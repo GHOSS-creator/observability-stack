@@ -20,12 +20,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Prometheus configuration and rules
         run: |
-          . ./scripts/docker.ps1
           $config = (Resolve-Path monitoring/prometheus).Path
-          $mount = "type=bind,source=$config,target=/etc/prometheus,readonly"
-          Invoke-LabDocker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check config /etc/prometheus/prometheus.yml
+          $tool = $env:PRZ6_PROMTOOL_EXE
+          if (!$tool -or !(Test-Path -LiteralPath $tool)) { throw 'Set PRZ6_PROMTOOL_EXE to the local Prometheus CLI' }
+          $rules = (Join-Path $config 'alerts').Replace([char]92, [char]47)
+          $stage = Join-Path $env:RUNNER_TEMP 'prz6-prometheus.yml'
+          $contents = (Get-Content (Join-Path $config 'prometheus.yml') -Raw).Replace('/etc/prometheus/alerts', $rules)
+          [IO.File]::WriteAllText($stage, $contents)
+          & $tool check config $stage
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Invoke-LabDocker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check rules /etc/prometheus/alerts/health.yml
+          & $tool check rules (Join-Path $config 'alerts/health.yml')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate Compose and deploy to the persistent local project
         run: |
