@@ -1,5 +1,5 @@
 function Invoke-LabDocker {
-    param([Parameter(ValueFromRemainingArguments, Mandatory)][string[]]$Arguments)
+    $Arguments = @($args)
     if ($env:PRZ6_WSL_DOCKER -ne '1') {
         & docker @Arguments
         return
