@@ -20,16 +20,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Prometheus configuration and rules
         run: |
+          . ./scripts/docker.ps1
           $config = (Resolve-Path monitoring/prometheus).Path
           $mount = "type=bind,source=$config,target=/etc/prometheus,readonly"
-          docker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check config /etc/prometheus/prometheus.yml
+          Invoke-LabDocker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check config /etc/prometheus/prometheus.yml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          docker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check rules /etc/prometheus/alerts/health.yml
+          Invoke-LabDocker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check rules /etc/prometheus/alerts/health.yml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate Compose and deploy to the persistent local project
         run: |
+          . ./scripts/docker.ps1
           $envFile = Join-Path $env:PRZ6_LOCAL_STATE '.env'
-          docker compose --env-file $envFile -f monitoring/docker-compose.monitoring.yml config -q
+          Invoke-LabDocker compose --env-file $envFile -f monitoring/docker-compose.monitoring.yml config -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $target = Join-Path $env:PRZ6_LOCAL_STATE 'monitoring'
           $changed = $false
@@ -45,7 +47,7 @@ jobs:
           $flags = @()
           if ($changed) { $flags += '--force-recreate' }
           $compose = Join-Path $target 'docker-compose.monitoring.yml'
-          docker compose --env-file $envFile -f $compose up -d --remove-orphans @flags
+          Invoke-LabDocker compose --env-file $envFile -f $compose up -d --remove-orphans @flags
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify four targets, database and dashboards
         run: |

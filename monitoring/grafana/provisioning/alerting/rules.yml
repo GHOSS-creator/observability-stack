@@ -3,7 +3,7 @@ groups:
   - orgId: 1
     name: Health checks
     folder: Lab alerts
-    interval: 15s
+    interval: 20s
     rules:
       - uid: db-down
         title: PostgreSQL is down

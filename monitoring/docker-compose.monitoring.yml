@@ -31,12 +31,12 @@ services:
       - /:/host:ro
     restart: unless-stopped
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    image: ghcr.io/google/cadvisor:v0.60.5
     cgroup: host
-    command: ["--docker_only=true", "--housekeeping_interval=10s"]
+    command: ["--docker_only=true", "--housekeeping_interval=10s", "--disable_metrics=disk,diskIO,process,referenced_memory,resctrl,tcp,udp,advtcp,perf_event"]
     volumes:
-      - /:/rootfs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
       - /sys:/sys:ro
       - /var/lib/docker:/var/lib/docker:ro
     restart: unless-stopped
