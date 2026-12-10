@@ -72,6 +72,6 @@ jobs:
           $auth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('admin:' + $passwordLine.Substring(17)))
           $health = Invoke-RestMethod 'http://127.0.0.1:3000/api/health' -TimeoutSec 8
           if ($health.database -ne 'ok') { throw 'Grafana database is unhealthy' }
-          $boards = @(Invoke-RestMethod 'http://127.0.0.1:3000/api/search?type=dash-db' -Headers @{Authorization=$auth} -TimeoutSec 8)
+          $boards = Invoke-RestMethod 'http://127.0.0.1:3000/api/search?type=dash-db' -Headers @{Authorization=$auth} -TimeoutSec 8
           if ($boards.Count -lt 3) { throw 'Expected at least three dashboards' }
           $boards | Select-Object title, uid | Format-Table
