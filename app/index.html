@@ -1,0 +1,1 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Учебное приложение Go</title><h1>Записи из PostgreSQL</h1><ul id="items"></ul><script>fetch('/api/items').then(r=>r.json()).then(items=>{for(const i of items){const li=document.createElement('li');li.textContent=i.name;document.getElementById('items').append(li)}})</script></html>

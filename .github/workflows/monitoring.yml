@@ -1,0 +1,71 @@
+name: Deploy and verify observability stack
+on:
+  push:
+    branches: [monitoring]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: monitoring-lab
+  cancel-in-progress: false
+jobs:
+  validate-deploy:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/monitoring'
+    runs-on: [self-hosted, Windows, X64, observability-lab]
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Prometheus configuration and rules
+        run: |
+          $config = (Resolve-Path monitoring/prometheus).Path
+          $mount = "type=bind,source=$config,target=/etc/prometheus,readonly"
+          docker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check config /etc/prometheus/prometheus.yml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          docker run --rm --mount $mount --entrypoint /bin/promtool prom/prometheus:v2.53.5 check rules /etc/prometheus/alerts/health.yml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate Compose and deploy to the persistent local project
+        run: |
+          $envFile = Join-Path $env:PRZ6_LOCAL_STATE '.env'
+          docker compose --env-file $envFile -f monitoring/docker-compose.monitoring.yml config -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $target = Join-Path $env:PRZ6_LOCAL_STATE 'monitoring'
+          $changed = $false
+          Get-ChildItem monitoring -Recurse -File | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath((Resolve-Path monitoring).Path, $_.FullName)
+            $destination = Join-Path $target $relative
+            if (!(Test-Path -LiteralPath $destination) -or (Get-FileHash $_.FullName).Hash -ne (Get-FileHash -LiteralPath $destination).Hash) {
+              New-Item -ItemType Directory -Force (Split-Path $destination) | Out-Null
+              Copy-Item -LiteralPath $_.FullName -Destination $destination
+              $changed = $true
+            }
+          }
+          $flags = @()
+          if ($changed) { $flags += '--force-recreate' }
+          $compose = Join-Path $target 'docker-compose.monitoring.yml'
+          docker compose --env-file $envFile -f $compose up -d --remove-orphans @flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify four targets, database and dashboards
+        run: |
+          $ready = $false
+          for ($i = 0; $i -lt 35; $i++) {
+            try {
+              $targets = (Invoke-RestMethod 'http://127.0.0.1:9090/api/v1/targets' -TimeoutSec 3).data.activeTargets
+              $failed = @($targets | Where-Object health -ne 'up')
+              $database = (Invoke-RestMethod 'http://127.0.0.1:9090/api/v1/query?query=pg_up' -TimeoutSec 3).data.result
+              if ($targets.Count -eq 4 -and !$failed.Count -and $database.Count -eq 1 -and $database[0].value[1] -eq '1') { $ready = $true; break }
+            } catch { }
+            Start-Sleep -Seconds 3
+          }
+          if (!$ready) { throw 'Expected four UP targets and pg_up=1' }
+          $targets | Select-Object scrapePool, health | Format-Table
+          Write-Output 'PostgreSQL pg_up = 1'
+          $passwordLine = Get-Content (Join-Path $env:PRZ6_LOCAL_STATE '.env') | Where-Object { $_ -like 'GRAFANA_PASSWORD=*' } | Select-Object -First 1
+          $auth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('admin:' + $passwordLine.Substring(17)))
+          $health = Invoke-RestMethod 'http://127.0.0.1:3000/api/health' -TimeoutSec 8
+          if ($health.database -ne 'ok') { throw 'Grafana database is unhealthy' }
+          $boards = @(Invoke-RestMethod 'http://127.0.0.1:3000/api/search?type=dash-db' -Headers @{Authorization=$auth} -TimeoutSec 8)
+          if ($boards.Count -lt 3) { throw 'Expected at least three dashboards' }
+          $boards | Select-Object title, uid | Format-Table
